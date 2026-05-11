@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Web Terminal</title>
+<style>
+/* ── Reset & Base ─────────────────────────────────────────────────── */
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --green:#00ff41; --green-dim:#00aa2a; --red:#ff4444;
+  --bg:#0d0d0d; --bg2:#111; --bg3:#161616; --bg4:#1a1a1a;
+  --border:#222; --text:#ccc; --text-dim:#555;
+}
+body{
+  background:var(--bg); color:var(--green);
+  font-family:'Courier New',monospace;
+  height:100vh; display:flex;
+  flex-direction:column; align-items:center; justify-content:center;
+  overflow:hidden;
+}
+
+/* ── Login ────────────────────────────────────────────────────────── */
+#login-screen{
+  background:var(--bg2); border:1px solid var(--green);
+  border-radius:8px; padding:40px; width:360px;
+  box-shadow:0 0 40px rgba(0,255,65,.15);
+}
+#login-screen h1{
+  text-align:center; margin-bottom:6px;
+  font-size:1.3rem; letter-spacing:4px;
+}
+.subtitle{
+  text-align:center; color:var(--text-dim);
+  margin-bottom:28px; font-size:.72rem; letter-spacing:2px;
+}
+.form-group{margin-bottom:14px;}
+.form-group label{
+  display:block; margin-bottom:5px;
+  font-size:.75rem; color:#666; letter-spacing:1px;
+}
+.form-group input{
+  width:100%; background:#0a0a0a;
+  border:1px solid var(--border); border-radius:4px;
+  padding:9px 12px; color:var(--green);
+  font-family:inherit; font-size:.9rem; outline:none;
+  transition:border-color .2s;
+}
+.form-group input:focus{
+  border-color:var(--green);
+  box-shadow:0 0 8px rgba(0,255,65,.12);
+}
+#login-btn{
+  width:100%; padding:11px; background:transparent;
+  border:1px solid var(--green); border-radius:4px;
+  color:var(--green); font-family:inherit;
+  font-size:.9rem; letter-spacing:2px;
+  cursor:pointer; transition:all .2s; margin-top:6px;
+}
+#login-btn:hover{background:var(--green);color:#000;}
+#login-error{
+  color:var(--red); font-size:.78rem;
+  text-align:center; margin-top:10px; min-height:16px;
+}
+
+/* ── App Layout ───────────────────────────────────────────────────── */
+#app{
+  display:none; width:100vw; height:100vh;
+  flex-direction:column;
+}
+
+/* ── Topbar ───────────────────────────────────────────────────────── */
+#topbar{
+  display:flex; align-items:center; gap:12px;
+  background:var(--bg2); border-bottom:1px solid var(--border);
+  padding:7px 14px; flex-shrink:0; user-select:none;
+}
+#topbar .logo{
+  font-size:.85rem; letter-spacing:3px;
+  color:var(--green); white-space:nowrap;
+}
+#tab-bar{display:flex; gap:4px; flex:1;}
+.tab-btn{
+  background:transparent; border:1px solid var(--border);
+  color:var(--text-dim); padding:4px 16px;
+  border-radius:3px 3px 0 0; cursor:pointer;
+  font-family:inherit; font-size:.78rem;
+  letter-spacing:1px; transition:all .15s;
+}
+.tab-btn.active{
+  border-color:var(--green); color:var(--green);
+  background:var(--bg3);
+}
+.tab-btn:hover:not(.active){color:var(--text); border-color:#333;}
+#logout-btn{
+  background:transparent; border:1px solid var(--red);
+  color:var(--red); padding:4px 12px; border-radius:3px;
+  cursor:pointer; font-family:inherit; font-size:.75rem;
+  letter-spacing:1px; transition:all .2s; white-space:nowrap;
+}
+#logout-btn:hover{background:var(--red);color:#000;}
+
+/* ── Panels ───────────────────────────────────────────────────────── */
+#panels{display:flex; flex:1; overflow:hidden;}
+
+/* ── Terminal Panel ───────────────────────────────────────────────── */
+#terminal-panel{
+  display:flex; flex-direction:column; flex:1; overflow:hidden;
+}
+#output{
+  flex:1; overflow-y:auto; padding:14px;
+  white-space:pre-wrap; word-break:break-all;
+  font-size:.87rem; line-height:1.55;
+  background:var(--bg); scroll-behavior:smooth;
+}
+#output::-webkit-scrollbar{width:5px;}
+#output::-webkit-scrollbar-track{background:var(--bg);}
+#output::-webkit-scrollbar-thumb{background:#222;border-radius:3px;}
+.out-line{color:var(--green);}
+.out-err{color:#ff6b6b;}
+.out-info{color:#4ecdc4;}
+
+#input-bar{
+  display:flex; align-items:center;
+  background:var(--bg2); border-top:1px solid var(--border);
+  padding:9px 14px; flex-shrink:0;
+}
+#prompt{color:var(--green); margin-right:7px; white-space:nowrap;}
+#cmd-input{
+  flex:1; background:transparent; border:none; outline:none;
+  color:var(--green); font-family:inherit;
+  font-size:.87rem; caret-color:var(--green);
+}
+#status-dot{
+  width:7px; height:7px; border-radius:50%;
+  background:var(--red); margin-left:10px;
+  flex-shrink:0; transition:background .3s;
+}
+#status-dot.ok{background:var(--green);}
+
+/* ── File Manager Panel ───────────────────────────────────────────── */
+#fm-panel{
+  width:420px; min-width:280px; max-width:600px;
+  display:flex; flex-direction:column;
+  border-left:1px solid var(--border);
+  background:var(--bg3); resize:horizontal; overflow:hidden;
+}
+
+/* Breadcrumb */
+#fm-breadcrumb{
+  display:flex; align-items:center; flex-wrap:wrap; gap:2px;
+  padding:8px 12px; background:var(--bg2);
+  border-bottom:1px solid var(--border);
+  font-size:.75rem; min-height:36px; flex-shrink:0;
+}
+.bc-sep{color:var(--text-dim);}
+.bc-part{
+  color:var(--green-dim); cursor:pointer;
+  padding:1px 4px; border-radius:2px; transition:color .15s;
+}
+.bc-part:hover{color:var(--green);}
+
+/* Toolbar */
+#fm-toolbar{
+  display:flex; align-items:center; gap:6px;
+  padding:6px 10px; border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+#fm-search{
+  flex:1; background:var(--bg);
+  border:1px solid var(--border); border-radius:3px;
+  padding:4px 8px; color:var(--green);
+  font-family:inherit; font-size:.78rem; outline:none;
+}
+#fm-search:focus{border-color:var(--green);}
+.fm-tbtn{
+  background:transparent; border:1px solid var(--border);
+  color:var(--text-dim); padding:4px 10px; border-radius:3px;
+  cursor:pointer; font-family:inherit; font-size:.72rem;
+  letter-spacing:.5px; transition:all .15s; white-space:nowrap;
+}
+.fm-tbtn:hover{border-color:var(--green);color:var(--green);}
+.fm-tbtn.danger:hover{border-color:var(--red);color:var(--red);}
+
+/* Drop Zone */
+#drop-zone{
+  margin:8px 10px; border:2px dashed var(--border);
+  border-radius:5px; padding:14px; text-align:center;
+  font-size:.75rem; color:var(--text-dim);
+  cursor:pointer; transition:all .2s; flex-shrink:0;
+  position:relative;
+}
+#drop-zone.drag-over{
+  border-color:var(--green); color:var(--green);
+  background:rgba(0,255,65,.04);
+}
+#drop-zone input[type=file]{
+  position:absolute; inset:0; opacity:0; cursor:pointer;
+}
+#upload-progress{
+  display:none; margin:0 10px 6px;
+  height:4px; background:var(--border); border-radius:2px; overflow:hidden;
+}
+#upload-progress-bar{
+  height:100%; width:0%; background:var(--green);
+  transition:width .2s; border-radius:2px;
+}
+
+/* File List */
+#fm-list{
+  flex:1; overflow-y:auto; padding:4px 0;
+}
+#fm-list::-webkit-scrollbar{width:4px;}
+#fm-list::-webkit-scrollbar-track{background:var(--bg3);}
+#fm-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px;}
+
+.fm-item{
+  display:flex; align-items:center; gap:8px;
+  padding:6px 12px; cursor:pointer;
+  transition:background .12s; user-select:none;
+  border-bottom:1px solid rgba(255,255,255,.02);
+}
+.fm-item:hover{background:var(--bg4);}
+.fm-item.selected{background:rgba(0,255,65,.07);}
+
+.fm-icon{font-size:1rem; flex-shrink:0; width:20px; text-align:center;}
+.fm-name{
+  flex:1; font-size:.82rem; color:var(--text);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.fm-name.isdir{color:var(--green);}
+.fm-meta{font-size:.68rem; color:var(--text-dim); white-space:nowrap;}
+.fm-actions{display:none; gap:4px;}
+.fm-item:hover .fm-actions{display:flex;}
+.fm-act-btn{
+  background:transparent; border:none;
+  color:var(--text-dim); cursor:pointer;
+  font-size:.8rem; padding:1px 4px;
+  border-radius:2px; transition:color .15s;
+}
+.fm-act-btn:hover{color:var(--green);}
+.fm-act-btn.del:hover{color:var(--red);}
+
+#fm-status{
+  padding:5px 12px; font-size:.7rem;
+  color:var(--text-dim); border-top:1px solid var(--border);
+  flex-shrink:0; background:var(--bg2);
+}
+#fm-empty{
+  text-align:center; color:var(--text-dim);
+  font-size:.8rem; padding:30px;
+}
+
+/* ── Toast ────────────────────────────────────────────────────────── */
+#toast{
+  position:fixed; bottom:24px; right:24px;
+  background:var(--bg2); border:1px solid var(--border);
+  color:var(--text); padding:10px 18px;
+  border-radius:5px; font-size:.82rem;
+  opacity:0; transition:opacity .25s;
+  z-index:9999; pointer-events:none; max-width:300px;
+}
+#toast.show{opacity:1;}
+#toast.ok{border-color:var(--green); color:var(--green);}
+#toast.err{border-color:var(--red); color:var(--red);}
+
+/* ── Confirm Dialog ───────────────────────────────────────────────── */
+#confirm-overlay{
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,.7); z-index:1000;
+  align-items:center; justify-content:center;
+}
+#confirm-overlay.show{display:flex;}
+#confirm-box{
+  background:var(--bg2); border:1px solid var(--red);
+  border-radius:6px; padding:28px; width:320px; text-align:center;
+}
+#confirm-box p{font-size:.88rem; color:var(--text); margin-bottom:20px;}
+#confirm-box strong{color:var(--red);}
+.confirm-btns{display:flex; gap:10px; justify-content:center;}
+.confirm-btns button{
+  padding:8px 24px; border-radius:3px; cursor:pointer;
+  font-family:inherit; font-size:.82rem; letter-spacing:1px;
+}
+#confirm-yes{
+  background:var(--red); border:none; color:#fff;
+}
+#confirm-no{
+  background:transparent; border:1px solid var(--border); color:var(--text);
+}
+
+/* ── Responsive ───────────────────────────────────────────────────── */
+@media(max-width:700px){
+  #fm-panel{width:100%;max-width:100%;}
+  #panels{flex-direction:column;}
+  #terminal-panel{min-height:40vh;}
+}
+</style>
+</head>
+<body>
+
+<!-- ── Login ──────────────────────────────────────────────────────────────── -->
+<div id="login-screen">
+  <h1>[ WEB TERM ]</h1>
+  <p class="subtitle">SECURE ACCESS PORTAL</p>
+  <div class="form-group">
+    <label>USUARIO</label>
+    <input type="text" id="username" placeholder="usuario" autocomplete="off"/>
+  </div>
+  <div class="form-group">
+    <label>CONTRASEÑA</label>
+    <input type="password" id="password" placeholder="••••••••"/>
+  </div>
+  <button id="login-btn">CONECTAR →</button>
+  <div id="login-error"></div>
+</div>
+
+<!-- ── App ────────────────────────────────────────────────────────────────── -->
+<div id="app">
+  <!-- Topbar -->
+  <div id="topbar">
+    <span class="logo">[ WEB TERM ]</span>
+    <div id="tab-bar">
+      <button class="tab-btn active" data-tab="split">⬜ Split</button>
+      <button class="tab-btn" data-tab="terminal">⬛ Terminal</button>
+      <button class="tab-btn" data-tab="files">📁 Archivos</button>
+    </div>
+    <button id="logout-btn">SALIR</button>
+  </div>
+
+  <!-- Panels -->
+  <div id="panels">
+
+    <!-- Terminal -->
+    <div id="terminal-panel">
+      <div id="output"></div>
+      <div id="input-bar">
+        <span id="prompt">$&nbsp;</span>
+        <input type="text" id="cmd-input" autocomplete="off"
+               spellcheck="false" placeholder="comando..."/>
+        <div id="status-dot"></div>
+      </div>
+    </div>
+
+    <!-- File Manager -->
+    <div id="fm-panel">
+
+      <div id="fm-breadcrumb"></div>
+
+      <div id="fm-toolbar">
+        <input type="text" id="fm-search" placeholder="🔍 filtrar..."/>
+        <button class="fm-tbtn" id="fm-refresh-btn">↺ Refresh</button>
+        <button class="fm-tbtn" id="fm-sync-btn" title="Sincronizar con terminal">
+          ⇄ Sync
+        </button>
+      </div>
+
+      <!-- Drop zone -->
+      <div id="drop-zone">
+        <input type="file" id="file-input" multiple/>
+        ⬆ Arrastra archivos aquí o haz clic para subir
+      </div>
+      <div id="upload-progress">
+        <div id="upload-progress-bar"></div>
+      </div>
+
+      <div id="fm-list"></div>
+
+      <div id="fm-status">Listo</div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Confirm dialog -->
+<div id="confirm-overlay">
+  <div id="confirm-box">
+    <p>¿Eliminar <strong id="confirm-name"></strong>?<br/>
+       Esta acción no se puede deshacer.</p>
+    <div class="confirm-btns">
+      <button id="confirm-yes">ELIMINAR</button>
+      <button id="confirm-no">CANCELAR</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// Estado global
+// ═══════════════════════════════════════════════════════════════════════
+const state = {
+  token:      null,
+  ws:         null,
+  cwd:        '/',
+  history:    [],
+  histIdx:    -1,
+  fmFiles:    [],
+  fmFilter:   '',
+  selected:   null,
+  confirmCb:  null,
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+// DOM refs
+// ═══════════════════════════════════════════════════════════════════════
+const $  = id => document.getElementById(id);
+const loginScreen  = $('login-screen');
+const app          = $('app');
+const output       = $('output');
+const cmdInput     = $('cmd-input');
+const statusDot    = $('status-dot');
+const loginError   = $('login-error');
+const fmList       = $('fm-list');
+const fmBreadcrumb = $('fm-breadcrumb');
+const fmStatus     = $('fm-status');
+const dropZone     = $('drop-zone');
+const fileInput    = $('file-input');
+const uploadProg   = $('upload-progress');
+const uploadBar    = $('upload-progress-bar');
+const toast        = $('toast');
+const confirmOver  = $('confirm-overlay');
+
+// ═══════════════════════════════════════════════════════════════════════
+// Toast
+// ═══════════════════════════════════════════════════════════════════════
+let toastTimer = null;
+function showToast(msg, type = 'ok') {
+  toast.textContent = msg;
+  toast.className   = `show ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.className = ''; }, 3000);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Confirm dialog
+// ═══════════════════════════════════════════════════════════════════════
+function showConfirm(name, cb) {
+  $('confirm-name').textContent = name;
+  state.confirmCb = cb;
+  confirmOver.classList.add('show');
+}
+$('confirm-yes').onclick = () => {
+  confirmOver.classList.remove('show');
+  if (state.confirmCb) state.confirmCb();
+};
+$('confirm-no').onclick = () => {
+  confirmOver.classList.remove('show');
+  state.confirmCb = null;
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+// Login
+// ═══════════════════════════════════════════════════════════════════════
+$('login-btn').onclick = doLogin;
+$('password').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doLogin();
+});
+
+async function doLogin() {
+  const username = $('username').value.trim();
+  const password = $('password').value;
+  loginError.textContent = '';
+
+  if (!username || !password) {
+    loginError.textContent = 'Completa todos los campos';
+    return;
+  }
+  try {
+    const res  = await fetch('/api/login', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ username, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (res.status === 429) {
+        const msg = data.retry_after
+          ? `Demasiados intentos. Espera ${data.retry_after}s.`
+          : 'Demasiados intentos. Intenta más tarde.';
+        loginError.textContent = msg;
+        return;
+      }
+      loginError.textContent = data.error || 'Error de autenticación';
+      return;
+    }
+    state.token = data.token;
+    state.cwd   = data.cwd || '/';
+    startApp();
+  } catch {
+    loginError.textContent = 'Error de conexión';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Start App
+// ═══════════════════════════════════════════════════════════════════════
+function startApp() {
+  loginScreen.style.display = 'none';
+  app.style.display         = 'flex';
+  app.style.flexDirection   = 'column';
+  connectWebSocket();
+  listFiles(state.cwd);
+  cmdInput.focus();
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Tabs
+// ═══════════════════════════════════════════════════════════════════════
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab-btn')
+      .forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const tab = btn.dataset.tab;
+    const tp  = $('terminal-panel');
+    const fp  = $('fm-panel');
+    if (tab === 'split') {
+      tp.style.display = 'flex';
+      fp.style.display = 'flex';
+    } else if (tab === 'terminal') {
+      tp.style.display = 'flex';
+      fp.style.display = 'none';
+    } else {
+      tp.style.display = 'none';
+      fp.style.display = 'flex';
+    }
+    if (tab !== 'files') cmdInput.focus();
+  };
+});
+
+function sendResize() {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+
+  // Calcular cols/rows según el tamaño real del elemento #output
+  const el        = document.getElementById('output');
+  const style     = getComputedStyle(el);
+  const fontSize  = parseFloat(style.fontSize);
+  // Courier New tiene ratio ~0.6 ancho/alto aprox
+  const charW     = fontSize * 0.601;
+  const charH     = fontSize * 1.55; // line-height 1.55
+  const cols      = Math.max(
+    20, Math.floor(el.clientWidth  / charW)
+  );
+  const rows      = Math.max(
+    5,  Math.floor(el.clientHeight / charH)
+  );
+
+  state.ws.send(JSON.stringify({
+    type: 'resize',
+    payload: '',
+    cols,
+    rows,
+  }));
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// WebSocket
+// ═══════════════════════════════════════════════════════════════════════
+
+window.addEventListener('resize', () => {
+  clearTimeout(window._resizeTimer);
+  window._resizeTimer = setTimeout(sendResize, 150);
+});
+
+function connectWebSocket() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url   = `${proto}://${location.host}/ws/terminal?token=${state.token}`;
+  state.ws    = new WebSocket(url);
+
+  state.ws.onopen = () => {
+  statusDot.classList.add('ok');
+  appendOutput('▶ Shell conectada.\n', 'info');
+  setTimeout(sendResize, 200);
+  };
+
+  state.ws.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    switch (msg.type) {
+      case 'output':
+        appendOutput(msg.payload, 'line');
+        break;
+      case 'cwd':
+        // El servidor detectó cambio de directorio
+        state.cwd = msg.payload;
+        listFiles(state.cwd);
+        break;
+      case 'error':
+        appendOutput('ERROR: ' + msg.payload + '\n', 'err');
+        break;
+      case 'exit':
+        appendOutput('\n▶ ' + msg.payload + '\n', 'info');
+        statusDot.classList.remove('ok');
+        break;
+      case 'pong': break;
+    }
+  };
+
+  state.ws.onerror = () => {
+    appendOutput('✖ Error WebSocket\n', 'err');
+    statusDot.classList.remove('ok');
+  };
+
+  state.ws.onclose = () => {
+    statusDot.classList.remove('ok');
+    appendOutput('\n▶ Conexión cerrada.\n', 'info');
+  };
+
+  setInterval(() => {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: 'ping', payload: '' }));
+    }
+  }, 25000);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Terminal input
+// ═══════════════════════════════════════════════════════════════════════
+cmdInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const cmd = cmdInput.value;
+    sendInput(cmd + '\n');
+    if (cmd.trim()) {
+      state.history.unshift(cmd);
+      if (state.history.length > 200) state.history.pop();
+    }
+    state.histIdx  = -1;
+    cmdInput.value = '';
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (state.histIdx < state.history.length - 1) {
+      state.histIdx++;
+      cmdInput.value = state.history[state.histIdx];
+    }
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (state.histIdx > 0) {
+      state.histIdx--;
+      cmdInput.value = state.history[state.histIdx];
+    } else {
+      state.histIdx  = -1;
+      cmdInput.value = '';
+    }
+  } else if (e.ctrlKey && e.key === 'c') {
+    sendInput('\x03');
+  } else if (e.ctrlKey && e.key === 'd') {
+    sendInput('\x04');
+  } else if (e.ctrlKey && e.key === 'l') {
+    e.preventDefault();
+    output.innerHTML = '';
+  }
+});
+
+function sendInput(payload) {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+    appendOutput('✖ Sin conexión\n', 'err');
+    return;
+  }
+  state.ws.send(JSON.stringify({ type: 'input', payload }));
+}
+
+function appendOutput(text, type = 'line') {
+  const span = document.createElement('span');
+  span.className   = type === 'err'  ? 'out-err'
+                   : type === 'info' ? 'out-info' : 'out-line';
+  span.textContent = text;
+  output.appendChild(span);
+  output.scrollTop = output.scrollHeight;
+}
+
+// Mantener foco en input al hacer click en la terminal
+$('terminal-panel').addEventListener('click', () => cmdInput.focus());
+
+// ═══════════════════════════════════════════════════════════════════════
+// File Manager – listar
+// ═══════════════════════════════════════════════════════════════════════
+async function listFiles(path) {
+  fmStatus.textContent = 'Cargando...';
+  try {
+    const res = await fetch(
+      `/api/files/list?path=${encodeURIComponent(path)}`,
+      { headers: { 'X-Auth-Token': state.token } }
+    );
+    if (!res.ok) {
+      const d = await res.json();
+      showToast(d.error || 'Error listando', 'err');
+      fmStatus.textContent = 'Error';
+      return;
+    }
+    const data  = await res.json();
+    state.cwd   = data.path;
+    state.fmFiles = data.files || [];
+    renderBreadcrumb(state.cwd);
+    renderFiles();
+    fmStatus.textContent =
+      `${state.fmFiles.length} elemento(s) en ${state.cwd}`;
+  } catch {
+    showToast('Error de conexión', 'err');
+    fmStatus.textContent = 'Error';
+  }
+}
+
+function renderBreadcrumb(path) {
+  fmBreadcrumb.innerHTML = '';
+  const parts  = path.split('/').filter(Boolean);
+  const addPart = (label, fullPath) => {
+    const span = document.createElement('span');
+    span.className   = 'bc-part';
+    span.textContent = label;
+    span.onclick     = () => listFiles(fullPath);
+    fmBreadcrumb.appendChild(span);
+  };
+
+  addPart('/', '/');
+  let built = '';
+  parts.forEach((p, i) => {
+    built += '/' + p;
+    const sep   = document.createElement('span');
+    sep.className   = 'bc-sep';
+    sep.textContent = '›';
+    fmBreadcrumb.appendChild(sep);
+    addPart(p, built);
+  });
+}
+
+function renderFiles() {
+  fmList.innerHTML = '';
+  const filter = state.fmFilter.toLowerCase();
+  let   files  = state.fmFiles;
+
+  if (filter) {
+    files = files.filter(f =>
+      f.name.toLowerCase().includes(filter)
+    );
+  }
+
+  // Botón ".." para subir
+  if (state.cwd !== '/') {
+    const parent = state.cwd.split('/').slice(0, -1).join('/') || '/';
+    const row    = makeFileRow({
+      name: '..', is_dir: true, size: 0, mod_time: '', mode: '',
+    }, parent, true);
+    fmList.appendChild(row);
+  }
+
+  if (!files.length) {
+    fmList.innerHTML += `<div id="fm-empty">Directorio vacío</div>`;
+    return;
+  }
+
+  files.forEach(f => {
+    const fullPath = `${state.cwd}/${f.name}`.replace('//', '/');
+    fmList.appendChild(makeFileRow(f, fullPath, false));
+  });
+}
+
+function makeFileRow(f, fullPath, isParent) {
+  const row  = document.createElement('div');
+  row.className = 'fm-item';
+
+  const icon = document.createElement('span');
+  icon.className   = 'fm-icon';
+  icon.textContent = isParent ? '↩' : (f.is_dir ? '📁' : fileIcon(f.name));
+
+  const name = document.createElement('span');
+  name.className   = `fm-name${f.is_dir ? ' isdir' : ''}`;
+  name.textContent = f.name;
+
+  const meta = document.createElement('span');
+  meta.className   = 'fm-meta';
+  meta.textContent = isParent ? '' : (f.is_dir ? '' : humanSize(f.size));
+
+  const actions = document.createElement('div');
+  actions.className = 'fm-actions';
+
+  if (!isParent) {
+    // Botón descarga
+    const dlBtn = document.createElement('button');
+    dlBtn.className   = 'fm-act-btn';
+    dlBtn.title       = f.is_dir ? 'Descargar como ZIP' : 'Descargar';
+    dlBtn.textContent = f.is_dir ? '⬇ zip' : '⬇';
+    dlBtn.onclick = e => {
+      e.stopPropagation();
+      downloadFile(fullPath);
+    };
+
+    // Botón borrar
+    const delBtn = document.createElement('button');
+    delBtn.className   = 'fm-act-btn del';
+    delBtn.title       = 'Eliminar';
+    delBtn.textContent = '🗑';
+    delBtn.onclick = e => {
+      e.stopPropagation();
+      showConfirm(f.name, () => deleteFile(fullPath));
+    };
+
+    actions.append(dlBtn, delBtn);
+  }
+
+  row.append(icon, name, meta, actions);
+
+  row.onclick = () => {
+    if (f.is_dir) {
+      listFiles(fullPath);
+    } else {
+      // Seleccionar archivo
+      document.querySelectorAll('.fm-item')
+        .forEach(r => r.classList.remove('selected'));
+      row.classList.add('selected');
+      state.selected = fullPath;
+    }
+  };
+
+  row.ondblclick = () => {
+    if (!f.is_dir) downloadFile(fullPath);
+  };
+
+  return row;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// File Manager – acciones
+// ═══════════════════════════════════════════════════════════════════════
+async function downloadFile(path) {
+  try {
+    const res = await fetch(
+      `/api/files/download?path=${encodeURIComponent(path)}`,
+      { headers: { 'X-Auth-Token': state.token } }
+    );
+    if (!res.ok) { showToast('Error al descargar', 'err'); return; }
+    const blob = await res.blob();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = path.split('/').pop() || 'download';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Descarga iniciada ⬇', 'ok');
+  } catch {
+    showToast('Error de conexión', 'err');
+  }
+}
+
+async function deleteFile(path) {
+  try {
+    const res = await fetch(
+      `/api/files/delete?path=${encodeURIComponent(path)}`,
+      {
+        method:  'DELETE',
+        headers: { 'X-Auth-Token': state.token },
+      }
+    );
+    const d = await res.json();
+    if (res.ok) {
+      showToast('Eliminado correctamente', 'ok');
+      listFiles(state.cwd);
+    } else {
+      showToast(d.error || 'Error al eliminar', 'err');
+    }
+  } catch {
+    showToast('Error de conexión', 'err');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Upload – Drag & Drop + input
+// ═══════════════════════════════════════════════════════════════════════
+dropZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  dropZone.classList.add('drag-over');
+});
+dropZone.addEventListener('dragleave', () => {
+  dropZone.classList.remove('drag-over');
+});
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  uploadFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener('change', () => {
+  uploadFiles(fileInput.files);
+  fileInput.value = '';
+});
+
+async function uploadFiles(fileList) {
+  if (!fileList || !fileList.length) return;
+
+  const form = new FormData();
+  Array.from(fileList).forEach(f => form.append('files', f));
+
+  uploadProg.style.display = 'block';
+  uploadBar.style.width    = '0%';
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST',
+    `/api/files/upload?path=${encodeURIComponent(state.cwd)}`
+  );
+  xhr.setRequestHeader('X-Auth-Token', state.token);
+
+  xhr.upload.onprogress = e => {
+    if (e.lengthComputable) {
+      uploadBar.style.width = `${Math.round(e.loaded / e.total * 100)}%`;
+    }
+  };
+
+  xhr.onload = () => {
+    uploadProg.style.display = 'none';
+    if (xhr.status === 200) {
+      const d = JSON.parse(xhr.responseText);
+      showToast(
+        `${d.count} archivo(s) subido(s) ✓`, 'ok'
+      );
+      listFiles(state.cwd);
+    } else {
+      showToast('Error al subir archivos', 'err');
+    }
+  };
+  xhr.onerror = () => {
+    uploadProg.style.display = 'none';
+    showToast('Error de red al subir', 'err');
+  };
+
+  xhr.send(form);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Toolbar buttons
+// ═══════════════════════════════════════════════════════════════════════
+$('fm-refresh-btn').onclick = () => listFiles(state.cwd);
+
+$('fm-sync-btn').onclick = () => {
+  // Sincronizar el file manager al directorio actual de la terminal
+  // enviando un comando pwd silencioso
+  showToast('Sincronizando con terminal...', 'ok');
+  listFiles(state.cwd);
+};
+
+$('fm-search').addEventListener('input', e => {
+  state.fmFilter = e.target.value;
+  renderFiles();
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// Logout
+// ═══════════════════════════════════════════════════════════════════════
+$('logout-btn').onclick = async () => {
+  if (state.ws) state.ws.close();
+  await fetch('/api/logout', {
+    method:  'POST',
+    headers: { 'X-Auth-Token': state.token },
+  }).catch(() => {});
+  state.token = null;
+  output.innerHTML = '';
+  app.style.display         = 'none';
+  loginScreen.style.display = 'flex';
+  $('username').value = '';
+  $('password').value = '';
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+// Helpers
+// ═══════════════════════════════════════════════════════════════════════
+function humanSize(bytes) {
+  if (bytes === 0) return '0 B';
+  const k     = 1024;
+  const sizes = ['B','KB','MB','GB','TB'];
+  const i     = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}
+
+function fileIcon(name) {
+  const ext = name.split('.').pop().toLowerCase();
+  const map = {
+    js:'📜', ts:'📜', go:'🔵', py:'🐍', sh:'⚙',
+    md:'📝', txt:'📄', json:'🔧', yaml:'🔧', yml:'🔧',
+    toml:'🔧', html:'🌐', css:'🎨', png:'🖼', jpg:'🖼',
+    jpeg:'🖼', gif:'🖼', svg:'🖼', mp4:'🎬', mp3:'🎵',
+    zip:'📦', tar:'📦', gz:'📦', pdf:'📕', exe:'⚡',
+    sql:'🗃', db:'🗃', log:'📋', conf:'🔧', env:'🔑',
+  };
+  return map[ext] || '📄';
+}
+</script>
+</body>
+</html>
