@@ -23,6 +23,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/joho/godotenv"
+	"golang.org/x/crypto/bcrypt"
 )
 
 //go:embed index.html
@@ -68,13 +69,29 @@ func generateToken() string {
 	return fmt.Sprintf("%x", b)
 }
 
+func HashPassword(password string) (string, error) {
+	// Genera el hash con un costo de 12 (recomendado para producción)
+	hashedBytes, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return "", err
+	}
+
+	return string(hashedBytes), nil
+}
+
+// ValidatePassword valida si una contraseña coincide con su hash
+func ValidatePassword(password, hashedPassword string) bool {
+	err := bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password))
+	return err == nil
+}
+
 func createSession(username string) string {
 	token := generateToken()
 	cwd, _ := os.Getwd()
 	sessionsMu.Lock()
 	sessions[token] = &Session{
 		Username:  username,
-		ExpiresAt: time.Now().Add(8 * time.Hour),
+		ExpiresAt: time.Now().Add(1 * time.Hour),
 		CWD:       cwd,
 	}
 	sessionsMu.Unlock()
@@ -210,11 +227,7 @@ func (rl *RateLimiter) cleanup() {
 
 func rateLimitMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ip := c.GetHeader("X-Forwarded-For")
-		if ip == "" {
-			ip = c.RemoteIP()
-		}
-
+		ip := c.RemoteIP()
 		ok, retryAfter := loginLimiter.allow(ip)
 		if !ok {
 			seconds := int(retryAfter.Seconds()) + 1
@@ -233,7 +246,13 @@ func rateLimitMiddleware() gin.HandlerFunc {
 
 func authMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token := c.GetHeader("X-Auth-Token")
+		token, err := c.Cookie("session")
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "Token inválido o expirado",
+			})
+			return
+		}
 		if _, ok := getSession(token); !ok {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error": "Token inválido o expirado",
@@ -257,6 +276,7 @@ func handleLogin(c *gin.Context) {
 		return
 	}
 	if body.Username != cfgUsername || body.Password != cfgPassword {
+		fmt.Println(body, cfgPassword)
 		time.Sleep(500 * time.Millisecond)
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error": "Credenciales incorrectas",
@@ -265,8 +285,17 @@ func handleLogin(c *gin.Context) {
 	}
 	token := createSession(body.Username)
 	cwd, _ := os.Getwd()
+	c.SetCookie(
+		"session",                    // nombre
+		token,                        // valor
+		int(1*time.Hour/time.Second), // maxAge
+		"/",                          // path
+		"",                           // domain (vacío = mismo dominio)
+		true,                         // secure (solo HTTPS)
+		true,                         // httpOnly — JS no puede leerla
+	)
 	c.JSON(http.StatusOK, gin.H{
-		"token":   token,
+		"token":   token[:10],
 		"cwd":     cwd,
 		"message": "Autenticado correctamente",
 	})
@@ -476,7 +505,7 @@ func handleDeleteFile(c *gin.Context) {
 // ─── WebSocket Terminal con PTY ─────────────────────────────────────────────────
 
 func handleTerminal(c *gin.Context) {
-	token := c.Query("token")
+	token, err := c.Cookie("session")
 	session, ok := getSession(token)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "No autorizado"})
@@ -643,18 +672,19 @@ func handleTerminal(c *gin.Context) {
 // ─── Main ───────────────────────────────────────────────────────────────────────
 
 func randomAlphanumeric(n int) string {
-	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+[]{}|;:,.<>?"
 	b := make([]byte, n)
 	rand.Read(b)
 	for i := range b {
 		b[i] = chars[int(b[i])%len(chars)]
 	}
+
 	return string(b)
 }
 
 func loadEnv() {
 	if _, err := os.Stat(".env"); os.IsNotExist(err) {
-		pass := randomAlphanumeric(16)
+		pass := randomAlphanumeric(32)
 		content := fmt.Sprintf("ADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\n", pass)
 		if err := os.WriteFile(".env", []byte(content), 0600); err != nil {
 			log.Fatalf("Error creando .env: %v", err)
